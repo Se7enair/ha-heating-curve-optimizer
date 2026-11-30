@@ -58,6 +58,28 @@ def catch_up_since(
     return since
 
 
+LONG_SETBACK_HOURS = 12.0  # plus long qu'une nuit en réduit (7 h) : absence, mode vacances
+RECOVERY_MAX_HOURS = 48.0
+
+
+def long_setback(previous_monitored: bool, previous_hours: float) -> bool:
+    """Le régime qui s'achève était-il une longue période hors confort (absence, vacances) ?"""
+    return not previous_monitored and previous_hours >= LONG_SETBACK_HOURS
+
+
+def recovery_over(since: float, now: float, room: float | None, target: float | None, deadband: float) -> bool:
+    """La remontée après une longue absence est-elle finie ?
+
+    Après deux jours en réduit, les murs et les meubles sont froids : la pièce met une demi-journée
+    à revenir à sa consigne, quelle que soit la courbe (30/11/2026 : 18,1 °C à 05:30, 19,1 °C à 08:20,
+    +0,35 K/h). Les mesures prises pendant ce rattrapage pousseraient la courbe vers le haut à tort.
+    Finie quand la pièce atteint sa consigne (à la tolérance près), ou au bout de 48 h.
+    """
+    if now - since >= RECOVERY_MAX_HOURS * 3600:
+        return True
+    return room is not None and target is not None and room >= target - deadband
+
+
 # ------------------------------------------------------------------ cycles brûleur
 
 

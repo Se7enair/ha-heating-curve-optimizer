@@ -206,3 +206,36 @@ async def test_electric_held_while_gas_heats(hass: HomeAssistant, vicare):
     await hass.async_block_till_done()
     assert hass.states.get(select).state == "comfort"
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_recovery_after_holiday_skips_samples(hass: HomeAssistant, vicare):
+    """Retour du mode vacances (29/11/2026) : la remontée de la maison refroidie ne compte pas."""
+    entry = await _pilot_entry(hass, rooms_demand=True)
+    optimizer = entry.runtime_data
+    attrs = dict(hass.states.get("climate.vicare_heating").attributes)
+    # deux jours en réduit (non surveillé)
+    hass.states.async_set("climate.vicare_heating", "auto", {**attrs, "active_vicare_program": "reduced", "temperature": 17})
+    await optimizer._async_sample()
+    optimizer.data["regime_since"] -= 46 * 3600
+    optimizer.data["samples"] = []
+    # retour au confort, salon froid : stabilisation puis remontée, sans mesure
+    cold = {**attrs, "active_vicare_program": "comfort", "temperature": 21, "current_temperature": 19.1, "room_temperature": 19.1}
+    hass.states.async_set("climate.vicare_heating", "auto", cold)
+    await optimizer._async_sample()
+    assert optimizer.data.get("recovery_since")
+    optimizer.data["regime_since"] -= 3 * 3600  # stabilisation de 2 h passée
+    optimizer.data["heating_active_at"] = time.time()
+    await optimizer._async_sample()
+    assert optimizer.status == "remontée après une absence (mesure ignorée)" and optimizer.data["samples"] == []
+    # le salon atteint sa consigne : la collecte reprend
+    hass.states.async_set("climate.vicare_heating", "auto", {**cold, "current_temperature": 20.8, "room_temperature": 20.8})
+    await optimizer._async_sample()
+    assert not optimizer.data.get("recovery_since") and optimizer.status != "remontée après une absence (mesure ignorée)"
+    # une nuit en réduit (7 h) ne relance pas la remontée
+    hass.states.async_set("climate.vicare_heating", "auto", {**attrs, "active_vicare_program": "reduced", "temperature": 17})
+    await optimizer._async_sample()
+    optimizer.data["regime_since"] -= 7 * 3600
+    hass.states.async_set("climate.vicare_heating", "auto", cold)
+    await optimizer._async_sample()
+    assert not optimizer.data.get("recovery_since")
+    await hass.config_entries.async_unload(entry.entry_id)

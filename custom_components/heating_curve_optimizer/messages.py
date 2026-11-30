@@ -21,6 +21,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "T° ext. ≥ {t} °C": "outdoor ≥ {t} °C",
         "stabilisation (programme/consigne)": "settling (program/setpoint change)",
         "stabilisation (après ajustement)": "settling (after an adjustment)",
+        "remontée après une absence (mesure ignorée)": "warming up after an absence (sample skipped)",
         "pilotage hors confort (mesure ignorée)": "pilot outside comfort (sample skipped)",
         "gains solaires (mesure ignorée)": "solar gains (sample skipped)",
         "sonde d'ambiance figée (mesure ignorée)": "room sensor frozen (sample skipped)",

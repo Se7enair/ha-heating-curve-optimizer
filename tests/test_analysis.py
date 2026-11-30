@@ -14,7 +14,9 @@ from analysis import (  # noqa: E402
     evaluate_alerts,
     failsafe_action,
     find_recoveries,
+    long_setback,
     recovery_advice,
+    recovery_over,
     room_frozen,
 )
 
@@ -163,3 +165,15 @@ def test_catch_up_after_room_target_rise():
     # petite retouche de consigne, ou hausse alors que la pièce est déjà assez chaude
     assert catch_up_since((19, None), 19.3, 18.5, 1000, settle) is None
     assert catch_up_since((17, None), 19, 19.4, 1000, settle) is None
+
+
+def test_recovery_after_long_setback():
+    assert long_setback(False, 46)  # mode vacances du vendredi soir au dimanche
+    assert not long_setback(False, 7)  # nuit en réduit
+    assert not long_setback(True, 46)  # confort toute la journée
+    since = 0.0
+    # 30/11/2026 : salon à 19,1 °C pour 21, la remontée continue ; finie à la consigne moins la tolérance
+    assert not recovery_over(since, 14 * 3600, 19.1, 21, 0.3)
+    assert recovery_over(since, 15 * 3600, 20.7, 21, 0.3)
+    assert recovery_over(since, 48 * 3600, 19.0, 21, 0.3)  # au plus 48 h
+    assert not recovery_over(since, 3600, None, 21, 0.3)

@@ -79,6 +79,8 @@ from .analysis import (
     DIVERGENCE_K,
     DIVERGENCE_MINUTES,
     drop_frozen_samples,
+    long_setback,
+    recovery_over,
     evaluate_alerts,
     failsafe_action,
     room_frozen,
@@ -199,6 +201,16 @@ class HeatingCurveOptimizer:
             # Vitotrol figé le 22/10/2026 : mesures collectées avant l'existence de la détection
             self.data["samples"] = drop_frozen_samples(self.data["samples"])
             self.data["frozen_cleanup"] = True
+            self._save()
+        if not self.data.get("recovery_cleanup"):
+            # Retour du mode vacances le 29/11/2026 à 18:19 : mesures du salon encore sous sa consigne,
+            # collectées avant l'existence de la détection de remontée
+            back, band = 1795971600, self.settings.deadband
+            self.data["samples"] = [
+                s for s in self.data["samples"] if s["t"] < back or s["room"] - s["target"] >= -band
+            ]
+            self.data["recovery_since"] = back  # remontée encore en cours au déploiement : finie à la consigne
+            self.data["recovery_cleanup"] = True
             self._save()
         if sources := self._heating_activity_entities():
             self._unsubs.append(
@@ -326,12 +338,17 @@ class HeatingCurveOptimizer:
         # « comfort » et « comfortEnergySaving » alternent selon la demande de chaleur, à consigne égale :
         # même régime. Un programme momentanément absent (rechargement de ViCare) ne compte pas.
         regime = [state.state, program.removesuffix("EnergySaving"), target]
+        programs = {p.lower() for p in self.cfg[CONF_PROGRAMS]}
         if program and target is not None and regime != self.data.get("regime"):
+            old, old_since = self.data.get("regime"), self.data.get("regime_since")
+            if old and old_since:
+                old_monitored = old[0] != "off" and str(old[1]).lower() in programs
+                if long_setback(old_monitored, (now - float(old_since)) / 3600):
+                    self.data["recovery_since"] = now  # retour d'absence : la remontée ne dit rien de la courbe
             self.data["regime"], self.data["regime_since"] = regime, now
             self._save()
         regime_since = float(self.data.get("regime_since") or now)
         settle = float(self.cfg[CONF_SETTLE_MINUTES]) * 60
-        programs = {p.lower() for p in self.cfg[CONF_PROGRAMS]}
         multi = self._multi_room_error(room, target)
 
         if state.state == "off":
@@ -346,6 +363,8 @@ class HeatingCurveOptimizer:
             status = f"T° ext. ≥ {float(self.cfg[CONF_HEATING_LIMIT]):g} °C"
         elif now - regime_since < settle:
             status = "stabilisation (programme/consigne)"
+        elif self._recovering(now, room, target):
+            status = "remontée après une absence (mesure ignorée)"
         elif now - self.data["last_change"] < settle:
             status = "stabilisation (après ajustement)"
         elif self.pilot.mode == "active" and (self.data.get("control_state") or {}).get("mode") != "confort":
@@ -365,6 +384,16 @@ class HeatingCurveOptimizer:
             self._save()
             status = "collecte (sonde de référence)" if source else "collecte"
         self._set_status(status)
+
+    def _recovering(self, now: float, room: float | None, target: float | None) -> bool:
+        since = self.data.get("recovery_since")
+        if not since:
+            return False
+        if recovery_over(float(since), now, room, target, self.settings.deadband):
+            self.data.pop("recovery_since", None)
+            self._save()
+            return False
+        return True
 
     def _room_temperature(self, climate_state) -> float | None:
         if room_entity := self.cfg.get(CONF_ROOM):
