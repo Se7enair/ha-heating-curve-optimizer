@@ -168,6 +168,7 @@ def translate(text: str, language: str | None) -> str:
     lang = (language or "fr")[:2].lower()
     if lang == "fr" or not text:
         return text
+    # Toutes les langues non françaises utilisent le catalogue anglais
     if lang not in CATALOG:
         lang = "en"
     if "\n" in text:
