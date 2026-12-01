@@ -164,17 +164,25 @@ def _patterns(lang: str) -> list[tuple[re.Pattern, str]]:
 
 
 def translate(text: str, language: str | None) -> str:
-    """Texte traduit dans la langue de HA (français ou inconnu : inchangé)."""
+    """Texte traduit dans la langue de HA."""
     lang = (language or "fr")[:2].lower()
-    if lang == "fr" or not text or lang not in CATALOG:
+    if lang == "fr" or not text:
         return text
+    if lang not in CATALOG:
+        lang = "en"
     if "\n" in text:
-        return "\n".join(translate(line, language) for line in text.split("\n"))
+        return "\n".join(
+            translate(line, language)
+            for line in text.split("\n")
+        )
     for pattern, template in _patterns(lang):
         match = pattern.match(text)
         if match:
             values = {
-                key: "; ".join(translate(part, language) for part in value.split("; "))
+                key: "; ".join(
+                    translate(part, language)
+                    for part in value.split("; ")
+                )
                 for key, value in match.groupdict().items()
             }
             return template.format(**values)
