@@ -172,18 +172,12 @@ def translate(text: str, language: str | None) -> str:
     if lang not in CATALOG:
         lang = "en"
     if "\n" in text:
-        return "\n".join(
-            translate(line, language)
-            for line in text.split("\n")
-        )
+        return "\n".join(translate(line, language) for line in text.split("\n"))
     for pattern, template in _patterns(lang):
         match = pattern.match(text)
         if match:
             values = {
-                key: "; ".join(
-                    translate(part, language)
-                    for part in value.split("; ")
-                )
+                key: "; ".join(translate(part, language) for part in value.split("; "))
                 for key, value in match.groupdict().items()
             }
             return template.format(**values)
